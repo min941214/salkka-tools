@@ -84,6 +84,7 @@ window.addEventListener('hashchange', () => location.reload());
   function inline(s) {
     s = esc(s);
     s = s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    s = s.replace(/!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)/g, (_, t, u) => `<img src="${u}" alt="${t}" style="max-width:100%;height:auto;display:block;margin:6px 0">`);
     s = s.replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_, t, u) => `<a href="${u}" style="${S.a}" target="_blank" rel="noopener">${t}</a>`);
     return s;
   }
