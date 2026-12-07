@@ -91,19 +91,30 @@ window.addEventListener('hashchange', () => location.reload());
   function render(md, disclosure) {
     const lines = md.replace(/\r/g, '').split('\n');
     const out = [];
+    // 네이버 에디터는 붙여넣을 때 여백(margin) 스타일을 지운다 → 빈 줄·구분선을 '진짜 문단'으로 넣어 단락을 띄운다
+    const GAP = '<p>&nbsp;</p>';
+    const gap = () => { if (out.length && out[out.length - 1] !== GAP) out.push(GAP); };
+    const hr = () => { gap(); if (!out[out.length - 2] || !out[out.length - 2].startsWith('<hr')) { out.push(`<hr style="${S.hr}">`); out.push(GAP); } };
     let i = 0;
     while (i < lines.length) {
       const L = lines[i].trim();
       if (!L) { i++; continue; }
       if (L.startsWith('>') && L.includes('쇼핑 커넥트')) { i++; continue; }   // 작업용 안내 줄은 붙여넣지 않음
-      if (/^-{3,}$/.test(L)) { out.push(`<hr style="${S.hr}">`); i++; continue; }
+      if (/^-{3,}$/.test(L)) { hr(); i++; continue; }
       let m;
       if ((m = L.match(/^###\s+(.+)$/))) {
         const t = m[1].trim();
-        out.push(disclosure && t === disclosure ? `<p style="${S.disc}">${esc(t)}</p>` : `<h3 style="${S.h3}">${inline(t)}</h3>`);
+        if (disclosure && t === disclosure) out.push(`<p style="${S.disc}">${esc(t)}</p>`);
+        else { gap(); out.push(`<h3 style="${S.h3}"><b>${inline(t)}</b></h3>`); }
+        gap();
         i++; continue;
       }
-      if ((m = L.match(/^##\s+(.+)$/))) { out.push(`<h2 style="${S.h2}">${inline(m[1])}</h2>`); i++; continue; }
+      if ((m = L.match(/^##\s+(.+)$/))) {   // 큰 단락(구매 전 체크·자주 묻는 질문 등)마다 구분선 + 표시
+        let t = m[1].trim();
+        if (/^[\p{L}\p{N}]/u.test(t)) t = '📌 ' + t;
+        if (out.length) hr();
+        out.push(`<h2 style="${S.h2}"><b>${inline(t)}</b></h2>`); gap(); i++; continue;
+      }
       if (L.startsWith('|')) {
         const rows = [];
         while (i < lines.length && lines[i].trim().startsWith('|')) { rows.push(lines[i].trim()); i++; }
@@ -112,18 +123,18 @@ window.addEventListener('hashchange', () => location.reload());
         const [head, ...rest] = body;
         let h = `<table style="${S.table}"><tr>` + cells(head).map((c) => `<th style="${S.th}">${inline(c)}</th>`).join('') + '</tr>';
         for (const r of rest) h += '<tr>' + cells(r).map((c) => `<td style="${S.td}">${inline(c)}</td>`).join('') + '</tr>';
-        out.push(h + '</table>'); continue;
+        out.push(h + '</table>'); gap(); continue;
       }
       if (/^[-*]\s+/.test(L)) {
         const items = [];
         while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) { items.push(lines[i].trim().replace(/^[-*]\s+/, '')); i++; }
-        out.push('<ul>' + items.map((t) => `<li style="${S.li}">${inline(t)}</li>`).join('') + '</ul>'); continue;
+        out.push('<ul>' + items.map((t) => `<li style="${S.li}">${inline(t)}</li>`).join('') + '</ul>'); gap(); continue;
       }
       // 일반 문단: 끝에 공백 2칸이면 줄바꿈 유지
       const para = [];
       while (i < lines.length && lines[i].trim() && !/^(#{2,3}\s|\||[-*]\s|-{3,}$|>)/.test(lines[i].trim())) { para.push(lines[i].replace(/\s+$/, '')); i++; }
       if (!para.length) { i++; continue; }
-      out.push(`<p style="${S.p}">${para.map(inline).join('<br>')}</p>`);
+      out.push(`<p style="${S.p}">${para.map(inline).join('<br>')}</p>`); gap();   // 문단(질문·답 한 쌍 포함)마다 한 줄 띄움
     }
     return out.join('\n');
   }
