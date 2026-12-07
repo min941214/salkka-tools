@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>네이버 발행 도우미 · 살까말까 연구소</title>
+<style>
+  :root { --ink:#1f4d45; --gold:#e9c46a; --paper:#f8f5ed; --line:#e3ddcc; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:#222; font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:var(--ink); color:#fff; padding:12px 14px 14px; box-shadow:0 2px 8px rgba(0,0,0,.15); }
+  header h1 { margin:0 0 4px; font-size:15px; font-weight:700; }
+  header .sub { font-size:12px; opacity:.8; margin-bottom:10px; }
+  .btns { display:grid; grid-template-columns:1fr 2fr 1fr; gap:8px; }
+  button { border:0; border-radius:10px; padding:13px 6px; font-size:15px; font-weight:700; cursor:pointer; font-family:inherit; }
+  .b1 { background:#fff; color:var(--ink); }
+  .b2 { background:var(--gold); color:#1d1d1d; }
+  .done { background:#9fd3b8 !important; color:#123 !important; }
+  main { max-width:720px; margin:0 auto; padding:14px; }
+  .meta { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; font-size:14px; line-height:1.6; margin-bottom:12px; }
+  .meta b { color:var(--ink); }
+  .steps { font-size:13px; color:#555; margin:0 0 12px; padding-left:20px; line-height:1.7; }
+  #post { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px 16px; }
+  #err { display:none; background:#fff3f3; border:1px solid #f0b4b4; color:#a33; padding:14px; border-radius:12px; }
+  #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#222; color:#fff; padding:10px 16px; border-radius:20px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  #toast.on { opacity:.92; }
+</style>
+</head>
+<body>
+<header>
+  <h1>네이버 발행 도우미</h1>
+  <div class="sub">버튼 → 네이버 글쓰기에 붙여넣기 → 발행</div>
+  <div class="btns">
+    <button class="b1" id="cTitle">제목 복사</button>
+    <button class="b2" id="cBody">본문 복사 (서식 그대로)</button>
+    <button class="b1" id="cTags">태그 복사</button>
+  </div>
+</header>
+<main>
+  <div id="err"></div>
+  <div class="meta" id="meta"></div>
+  <ol class="steps">
+    <li>네이버 블로그 앱(또는 PC) → 글쓰기</li>
+    <li><b>제목 복사</b> → 제목 칸에 붙여넣기</li>
+    <li><b>본문 복사</b> → 본문에 붙여넣기 (맨 위 대가성 문구가 크고 굵게 보이는지 확인)</li>
+    <li>카테고리 선택 · <b>태그 복사</b> → 태그 칸에 붙여넣기 → 발행</li>
+  </ol>
+  <div id="post"></div>
+</main>
+<div id="toast"></div>
+<script>
+window.addEventListener('hashchange', () => location.reload());
+(async function () {
+  const $ = (id) => document.getElementById(id);
+  const toast = (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 1600); };
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  // ---- 주소 #z=... 에 담긴 원고 읽기 (서버로 전송되지 않는 부분) ----
+  async function load() {
+    const m = location.hash.match(/[#&]z=([A-Za-z0-9_-]+)/);
+    if (!m) throw new Error('원고 데이터가 없습니다. GitHub의 [네이버 발행 대기] 이슈에 있는 버튼으로 열어 주세요.');
+    let b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return JSON.parse(await new Response(stream).text());
+  }
+
+  // ---- 우리 원고에서 쓰는 마크다운만 변환 (네이버 에디터에 붙여도 서식이 남도록 인라인 스타일) ----
+  const S = {
+    disc: 'font-size:19px;font-weight:700;line-height:1.6;background:#fff6d6;border:2px solid #f0b400;padding:12px 14px;margin:0 0 18px;color:#222',
+    h2: 'font-size:21px;font-weight:700;color:#1f4d45;margin:28px 0 10px;padding-bottom:6px;border-bottom:2px solid #e9c46a',
+    h3: 'font-size:18px;font-weight:700;color:#1f4d45;margin:22px 0 8px',
+    p: 'font-size:16px;line-height:1.8;margin:0 0 12px',
+    li: 'font-size:16px;line-height:1.8',
+    table: 'border-collapse:collapse;width:100%;margin:8px 0 16px;font-size:14px',
+    th: 'border:1px solid #d9d2bf;background:#1f4d45;color:#fff;padding:8px;text-align:left',
+    td: 'border:1px solid #d9d2bf;padding:8px;vertical-align:top',
+    a: 'color:#1f4d45;font-weight:700;text-decoration:underline',
+    hr: 'border:0;border-top:1px solid #ddd;margin:24px 0',
+  };
+  function inline(s) {
+    s = esc(s);
+    s = s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    s = s.replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_, t, u) => `<a href="${u}" style="${S.a}" target="_blank" rel="noopener">${t}</a>`);
+    return s;
+  }
+  function render(md, disclosure) {
+    const lines = md.replace(/\r/g, '').split('\n');
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const L = lines[i].trim();
+      if (!L) { i++; continue; }
+      if (L.startsWith('>') && L.includes('쇼핑 커넥트')) { i++; continue; }   // 작업용 안내 줄은 붙여넣지 않음
+      if (/^-{3,}$/.test(L)) { out.push(`<hr style="${S.hr}">`); i++; continue; }
+      let m;
+      if ((m = L.match(/^###\s+(.+)$/))) {
+        const t = m[1].trim();
+        out.push(disclosure && t === disclosure ? `<p style="${S.disc}">${esc(t)}</p>` : `<h3 style="${S.h3}">${inline(t)}</h3>`);
+        i++; continue;
+      }
+      if ((m = L.match(/^##\s+(.+)$/))) { out.push(`<h2 style="${S.h2}">${inline(m[1])}</h2>`); i++; continue; }
+      if (L.startsWith('|')) {
+        const rows = [];
+        while (i < lines.length && lines[i].trim().startsWith('|')) { rows.push(lines[i].trim()); i++; }
+        const cells = (r) => r.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+        const body = rows.filter((r) => !/^[|\s:-]+$/.test(r));   // |---|---| 구분 줄 제외
+        const [head, ...rest] = body;
+        let h = `<table style="${S.table}"><tr>` + cells(head).map((c) => `<th style="${S.th}">${inline(c)}</th>`).join('') + '</tr>';
+        for (const r of rest) h += '<tr>' + cells(r).map((c) => `<td style="${S.td}">${inline(c)}</td>`).join('') + '</tr>';
+        out.push(h + '</table>'); continue;
+      }
+      if (/^[-*]\s+/.test(L)) {
+        const items = [];
+        while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) { items.push(lines[i].trim().replace(/^[-*]\s+/, '')); i++; }
+        out.push('<ul>' + items.map((t) => `<li style="${S.li}">${inline(t)}</li>`).join('') + '</ul>'); continue;
+      }
+      // 일반 문단: 끝에 공백 2칸이면 줄바꿈 유지
+      const para = [];
+      while (i < lines.length && lines[i].trim() && !/^(#{2,3}\s|\||[-*]\s|-{3,}$|>)/.test(lines[i].trim())) { para.push(lines[i].replace(/\s+$/, '')); i++; }
+      if (!para.length) { i++; continue; }
+      out.push(`<p style="${S.p}">${para.map(inline).join('<br>')}</p>`);
+    }
+    return out.join('\n');
+  }
+
+  async function copyRich(el, plain) {
+    const html = el.innerHTML;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([plain], { type: 'text/plain' }),
+      })]);
+      return true;
+    } catch (e) { /* 아래 방식으로 */ }
+    const sel = window.getSelection(); const r = document.createRange();
+    r.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(r);
+    const ok = document.execCommand('copy'); sel.removeAllRanges();
+    return ok;
+  }
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+    const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy'); ta.remove(); return ok;
+  }
+  const mark = (btn, ok, msg) => { if (ok) { btn.classList.add('done'); toast(msg); } else toast('복사가 막혔어요. 아래 글을 길게 눌러 직접 복사해 주세요.'); };
+
+  try {
+    const d = await load();   // {t: 제목, g: [태그], c: 카테고리, m: 마크다운, d: 대가성 문구}
+    document.title = d.t + ' · 발행 도우미';
+    $('meta').innerHTML = `<b>제목</b> ${esc(d.t)}<br><b>카테고리</b> ${esc(d.c || '')}<br><b>태그</b> ${esc((d.g || []).map((x) => '#' + x).join(' '))}`;
+    $('post').innerHTML = render(d.m, d.d);
+    $('cTitle').onclick = async (e) => mark(e.currentTarget, await copyText(d.t), '제목을 복사했어요');
+    $('cTags').onclick = async (e) => mark(e.currentTarget, await copyText((d.g || []).join(',')), '태그를 복사했어요 (쉼표로 구분)');
+    $('cBody').onclick = async (e) => mark(e.currentTarget, await copyRich($('post'), $('post').innerText), '본문을 서식째 복사했어요');
+  } catch (e) {
+    $('err').style.display = 'block'; $('err').textContent = e.message;
+    document.querySelector('.btns').style.display = 'none';
+  }
+})();
+</script>
+</body>
+</html>
