@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>받은 링크 다시 열기 · 살까말까 연구소</title>
+<style>
+body{margin:0;background:#f8f5ed;font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#222;line-height:1.6}
+main{max-width:640px;margin:0 auto;padding:20px 16px}
+h1{color:#1f4d45;font-size:22px;margin:0 0 4px}
+.steps{background:#fff;border:1px solid #e3ddcc;border-radius:12px;padding:12px 16px;font-size:14px}
+.row{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #e3ddcc;border-radius:12px;padding:12px 14px;margin:10px 0}
+.row b{flex:1;font-family:monospace;font-size:15px}
+button{border:0;background:#1f4d45;color:#fff;font-weight:700;padding:11px 16px;border-radius:10px;font-size:15px;cursor:pointer}
+.done{background:#9fd3b8;color:#123}
+</style></head><body><main>
+<h1>받은 링크 다시 열기</h1>
+<div class="steps"><ol>
+<li><b>열기</b>를 누르면 링크가 <b>복사</b>되고 새 탭에 상품 페이지가 열립니다.</li>
+<li>열린 상품 페이지에서 북마크바의 <b>🛒 네이버 담기</b>를 누릅니다 → 확인 창이 링크·상품명·가격으로 채워져 나옵니다.</li>
+<li>다음 링크로 넘어갈 땐 <b>취소</b>(계속 담기), 마지막 링크에서 <b>확인</b> → GitHub에서 <b>Submit</b>.</li>
+</ol></div>
+<div id="list"></div>
+</main>
+<script>
+const ids=(location.hash.match(/u=([A-Za-z0-9,]+)/)||[,''])[1].split(',').filter(Boolean);
+document.getElementById('list').innerHTML = ids.length ? ids.map((id,i)=>`<div class="row"><span>${i+1}</span><b>naver.me/${id}</b><button data-id="${id}">열기</button></div>`).join('') : '<p>링크 목록이 없습니다.</p>';
+document.querySelectorAll('button[data-id]').forEach(b=>b.onclick=async()=>{
+  const u='https://naver.me/'+b.dataset.id;
+  try{await navigator.clipboard.writeText(u);}catch(e){}
+  window.open(u,'_blank'); b.textContent='열었음 ✓'; b.classList.add('done');
+});
+</script></body></html>
