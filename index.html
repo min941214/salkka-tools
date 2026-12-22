@@ -264,12 +264,15 @@ window.addEventListener('hashchange', () => location.reload());
         c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
         return await new Promise((ok) => c.toBlob(ok, 'image/png'));
       };
+      const u0 = first.getAttribute('src');
+      let thumb = null; pngOf(u0).then((x) => { thumb = x; }).catch(() => {});   // 미리 준비(누른 순간 바로 복사)
       $('cThumb').onclick = async (e) => {
-        const b = e.currentTarget; const u = first.getAttribute('src');
+        const b = e.currentTarget; const u = u0;
         try {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngOf(u) })]);
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': thumb || pngOf(u) })]);
           b.classList.add('done'); toast('대표 사진을 복사했어요 → 네이버 글 맨 윗줄에서 Ctrl+V');
         } catch (err) {
+          console.warn('대표 사진 복사 실패', err);
           window.open(u, '_blank');
           toast('새 창의 사진에서 오른쪽 클릭 → "이미지 복사" → 네이버 글 맨 윗줄에서 Ctrl+V');
         }
