@@ -203,12 +203,11 @@ window.addEventListener('hashchange', () => location.reload());
     box.style.cssText = 'position:fixed;left:-9999px;top:0;width:700px';
     const imgs = [...box.querySelectorAll('img')];
     let ok = 0;
-    await Promise.all(imgs.map(async (im) => { const d = await toData(im.getAttribute('src')); if (d) { im.src = d; ok++; } }));
-    embedInfo = imgs.length ? ` · 사진 ${ok}/${imgs.length}장 파일로 담음` : '';
+    // 네이버 에디터가 파일로 담은 사진(data:)을 '허용되지 않은 형식'으로 빼 버려서, 사진은 주소 그대로 복사한다
+    embedInfo = '';
     return box;
   }
   async function copyRich(src, plain) {
-    toast('사진을 담는 중이에요…');
     const el = await embedImages(src);
     document.body.appendChild(el);
     const html = el.innerHTML;
