@@ -30,6 +30,8 @@
   #nav button { padding:9px 12px; font-size:14px; background:#fff; color:var(--ink); }
   #nav .pos { text-align:center; font-size:13px; line-height:1.4; }
   #nav .pos b { color:var(--gold); font-size:15px; }
+  .thumb { display:flex; gap:10px; align-items:center; margin-top:8px; font-size:12.5px; line-height:1.5; color:#555; }
+  .thumb button { flex:none; }
   .warn { background:#fff6d6; border:1px solid #f0b400; border-radius:10px; padding:8px 12px; font-size:13px; margin-bottom:10px; }
 </style>
 </head>
@@ -41,6 +43,10 @@
     <button class="b1" id="cTitle">제목 복사</button>
     <button class="b2" id="cBody">본문 복사 (서식 그대로)</button>
     <button class="b1" id="cTags">태그 복사</button>
+  </div>
+  <div class="thumb" id="thumbBox" style="display:none">
+    <button class="b1" id="cThumb">📷 대표 사진 저장</button>
+    <span>저장한 사진을 네이버 글쓰기 <b>사진</b> 버튼으로 맨 위에 올리고 → 사진 클릭 → <b>대표</b> 누르기 (검색 결과·첫 화면 썸네일이 됩니다)</span>
   </div>
   <div id="nav"><button id="prev">◀ 이전</button><div class="pos" id="pos"></div><button id="next">다음 ▶</button></div>
 </header>
@@ -172,18 +178,52 @@ window.addEventListener('hashchange', () => location.reload());
     return out.join('\n');
   }
 
-  async function copyRich(el, plain) {
+  // 사진을 '주소'가 아니라 '사진 파일'로 담아 복사 → 네이버가 직접 올린 사진으로 인식(대표 사진 지정 가능)
+  const dataCache = {};
+  async function toData(u) {
+    if (u in dataCache) return dataCache[u];
+    let v = null;
+    try {
+      const r = await fetch(u, { mode: 'cors' });
+      if (r.ok) {
+        const bmp = await createImageBitmap(await r.blob());
+        const k = Math.min(1, 1000 / bmp.width);
+        const c = document.createElement('canvas');
+        c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+        const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+        x.drawImage(bmp, 0, 0, c.width, c.height);
+        v = c.toDataURL('image/jpeg', 0.88);
+      }
+    } catch (e) { v = null; }
+    return (dataCache[u] = v);
+  }
+  let embedInfo = '';
+  async function embedImages(el) {
+    const box = el.cloneNode(true);
+    box.style.cssText = 'position:fixed;left:-9999px;top:0;width:700px';
+    const imgs = [...box.querySelectorAll('img')];
+    let ok = 0;
+    await Promise.all(imgs.map(async (im) => { const d = await toData(im.getAttribute('src')); if (d) { im.src = d; ok++; } }));
+    embedInfo = imgs.length ? ` · 사진 ${ok}/${imgs.length}장 파일로 담음` : '';
+    return box;
+  }
+  async function copyRich(src, plain) {
+    toast('사진을 담는 중이에요…');
+    const el = await embedImages(src);
+    document.body.appendChild(el);
     const html = el.innerHTML;
     try {
       await navigator.clipboard.write([new ClipboardItem({
         'text/html': new Blob([html], { type: 'text/html' }),
         'text/plain': new Blob([plain], { type: 'text/plain' }),
       })]);
+      el.remove();
       return true;
     } catch (e) { /* 아래 방식으로 */ }
     const sel = window.getSelection(); const r = document.createRange();
     r.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(r);
     const ok = document.execCommand('copy'); sel.removeAllRanges();
+    el.remove();
     return ok;
   }
   async function copyText(t) {
@@ -208,9 +248,26 @@ window.addEventListener('hashchange', () => location.reload());
     }
     $('meta').innerHTML = `<b>제목</b> ${esc(d.t)}<br><b>카테고리</b> ${esc(d.c || '')}<br><b>태그</b> ${esc((d.g || []).map((x) => '#' + x).join(' '))}${extra}`;
     $('post').innerHTML = render(d.m, d.d);
+    // 복사 버튼을 누르기 전에 사진 파일을 미리 준비(누른 뒤 오래 걸리면 브라우저가 복사를 막음)
+    $('post').querySelectorAll('img').forEach((im) => toData(im.getAttribute('src')));
     $('cTitle').onclick = async (e) => mark(e.currentTarget, await copyText(d.t), '제목을 복사했어요');
     $('cTags').onclick = async (e) => mark(e.currentTarget, await copyText((d.g || []).join(',')), '태그를 복사했어요 (쉼표로 구분)');
-    $('cBody').onclick = async (e) => mark(e.currentTarget, await copyRich($('post'), $('post').innerText), '본문을 서식째 복사했어요');
+    $('cBody').onclick = async (e) => { const b = e.currentTarget; const ok = await copyRich($('post'), $('post').innerText); mark(b, ok, '본문을 서식째 복사했어요' + embedInfo); };
+    const first = $('post').querySelector('img');
+    if (first) {
+      $('thumbBox').style.display = 'flex';
+      $('cThumb').onclick = async (e) => {
+        const u = first.getAttribute('src'); const dt = await toData(u);
+        if (dt) {
+          const a = document.createElement('a'); a.href = dt; a.download = '대표사진.jpg';
+          document.body.appendChild(a); a.click(); a.remove();
+          e.currentTarget.classList.add('done'); toast('대표 사진을 저장했어요 (다운로드 폴더)');
+        } else {
+          window.open(u, '_blank');
+          toast('새 창의 사진을 길게 누르거나 오른쪽 클릭 → 이미지 저장 해 주세요');
+        }
+      };
+    }
   } catch (e) {
     $('err').style.display = 'block'; $('err').textContent = e.message;
     document.querySelector('.btns').style.display = 'none';
